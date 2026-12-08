@@ -138,49 +138,16 @@ fun FloatingCapsuleTabBar(
             val glassTint = if (t.isDark) Color(0xFF232326) else Color(0xFFF8F9FB)
             val glassEnabled = rememberGlassEffects()
 
-            // ---- 切 Tab 期间临时降级 ----
+            // ---- 玻璃表面 ----
             //
-            // 实测数据（perf-tester，K24 release）：
-            //   场景 C TabBar 切换：p95 从 11-14ms（玻璃关）涨到 24-25ms（玻璃开），
-            //   而 GPU 分位数几乎不变（4ms vs 2ms），Slow issue draw commands 涨 3-8 倍。
-            //   → 瓶颈在「每帧重建 RuntimeShader 渲染节点 + 提交 draw command」的 CPU 开销，
-            //     不是 shader 本身慢。
-            //
-            // 所以：**页面切换动画期间**（Pager 正在滑动、currentPage 未稳定）关掉折射，
-            // 用静态玻璃兜底；动画结束再恢复。这样能把最贵的那几十帧的 draw command 省掉，
-            // 而用户几乎察觉不到——因为这期间画面本来就在动。
-            //
-            // ⚠️ 原实现有一个真实缺陷，已修：
-            //   1. `scrollProgress` 是 State，但在这里用 `scrollProgress.value` 是**普通读取**，
-            //      发生在组合阶段 → 每帧滑动都会触发**整棵 TabBar 重组**。
-            //      这本身就抵消了降级想省的开销（当时为了同样原因，高亮胶囊已经改用 State 了）。
-            //      改用 derivedStateOf：只有布尔值真正翻转时才重组。
-            //   2. `allowGlass` 初值是 false，而 `LaunchedEffect(pagerSettled)` 在
-            //      **首次进入 App 且已停稳**时会先 delay(120) 再置 true —— 也就是启动后
-            //      前 120ms TabBar 是「静态磨砂」而不是玻璃，首帧观感不对（会看到一次跳变）。
-            //      改为：只有「原本就是停稳的」才带上延迟；从滑动状态恢复时才延迟。
-            val pagerSettled by remember(scrollProgress) {
-                androidx.compose.runtime.derivedStateOf {
-                    val sp = scrollProgress ?: return@derivedStateOf true
-                    val p = sp.value
-                    kotlin.math.abs(p - Math.round(p)) < 0.02f
-                }
-            }
-            // 停稳后延迟 120ms 再恢复玻璃，避免手指微抖导致来回切换
-            var allowGlass by remember { mutableStateOf(false) }
-            // 记录是否经历过「滑动 → 停稳」的转换，用于决定要不要延迟
-            var wasMoving by remember { mutableStateOf(false) }
-            LaunchedEffect(pagerSettled) {
-                if (pagerSettled) {
-                    if (wasMoving) kotlinx.coroutines.delay(120)
-                    allowGlass = true
-                    wasMoving = false
-                } else {
-                    allowGlass = false
-                    wasMoving = true
-                }
-            }
-            val effectiveGlass = glassEnabled && glassBackdrop != null && allowGlass
+            // 注：早期为了「切 Tab 期间省 CPU」加过 `allowGlass` 降级逻辑——
+            // 切换动画时用不透明的 FrostedGlassSurface 兜底、停稳后才恢复玻璃。
+            // 用户在真机上反馈两个问题：
+            //   1. 切 Tab 瞬间 dock 栏渲染跳变（玻璃 → 降级表面 → 玻璃，视觉突兀）
+            //   2. 切换后感觉「没有液态玻璃变化」（降级期间看不到玻璃，恢复后又太弱）
+            // 所以**移除降级**：TabBar 始终用真玻璃。代价是切 Tab 的 p95 会涨到 ~24ms，
+            // 但用户明确更在意玻璃效果的一致性和连贯性。
+            val effectiveGlass = glassEnabled && glassBackdrop != null
 
             Box(
                 modifier = Modifier

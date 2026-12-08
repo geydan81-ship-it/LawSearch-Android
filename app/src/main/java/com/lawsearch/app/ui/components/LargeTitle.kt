@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +65,7 @@ private const val COLLAPSE_DISTANCE_PX = 220f
 internal const val LARGE_TITLE_FADE_RATE = 1.6f
 
 /** 状态栏保护层的不透明度（**固定值，不随滚动变化**）。 */
-internal const val STATUS_BAR_SCRIM_ALPHA = 0.45f
+internal const val STATUS_BAR_SCRIM_ALPHA = 0.30f
 
 /** 独立浮动按钮的直径（视觉），触控区仍是 44dp */
 internal val FLOATING_ACTION_SIZE: Dp = 40.dp
@@ -144,7 +145,11 @@ fun FloatingNavActions(
         }
         Spacer(Modifier.weight(1f))
         Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
-            if (right != null) FloatingActionBacking { right() } else Spacer(Modifier.width(0.dp))
+            // ⚠️ right **不能**再包一层 FloatingActionBacking：
+            // 阅读器的 right 是 `Row { ☆框, ⋯框 }`，各自已带框，
+            // 外层再套框会形成「框外还有一个框」且边界对不齐（用户反馈）。
+            // 调用方负责给 right 里的每个按钮加框。
+            if (right != null) right() else Spacer(Modifier.width(0.dp))
         }
     }
 }
@@ -169,12 +174,13 @@ fun FloatingActionBacking(
             .height(FLOATING_ACTION_SIZE)
             .clip(RoundedCornerShape(percent = 50))
             .background(
+                // 浅色胶囊底（与 CapsuleButton 一致）：白底 + 明显边框，让边界清晰
                 if (t.isDark) Color(0xFF1C1C1E).copy(alpha = 0.55f)
-                else Color.White.copy(alpha = 0.72f),
+                else Color.White.copy(alpha = 0.92f),
             )
             .border(
                 0.7.dp,
-                if (t.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.75f),
+                if (t.isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFD3D7DE),
                 RoundedCornerShape(percent = 50),
             )
             .padding(horizontal = 2.dp),

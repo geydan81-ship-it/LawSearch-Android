@@ -269,6 +269,8 @@ class BundledData(
          *
          * 不升这个版本号，老用户的 `laws` 表里仍是旧标题，列表里会一直显示旧名字。
          */
-        const val IMPORT_VERSION = "4"
+        // v5 (2026-12-07)：导入 2754 部部门规章，法规总数 1874 → 4628。
+        // 必须升版本号，否则老用户升级后看不到部门规章（isImported 指纹不匹配才会重导）。
+        const val IMPORT_VERSION = "5"
     }
 }

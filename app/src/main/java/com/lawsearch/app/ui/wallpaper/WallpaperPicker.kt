@@ -91,7 +91,7 @@ fun WallpaperPicker() {
             // 14 个解不出来的黑块，看起来像 App 坏了。
             // 只保留「相册自选」入口。
             val pickerContext = LocalContext.current
-            val builtin = remember { Wallpapers.builtIn.filter { wp ->
+            val builtin = remember(pickerContext) { Wallpapers.builtIn.filter { wp ->
                 !wp.isPhoto || WallpaperResources.find(pickerContext, wp.resName!!) != null
             } }
             LazyRow(

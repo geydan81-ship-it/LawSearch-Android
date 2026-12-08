@@ -1,5 +1,6 @@
 package com.lawsearch.app.ui.reader
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -46,6 +47,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -76,6 +80,7 @@ import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.WindowCompat
 import com.lawsearch.app.data.Block
 import com.lawsearch.app.data.LawJson
 import com.lawsearch.app.ui.AppViewModel
@@ -177,6 +182,31 @@ private fun ReaderContent(
     val context = LocalContext.current
     val tree = remember(law.bbbs) { ReaderTree.build(law) }
 
+    // ---- 阅读器系统栏控制 ----
+    // 阅读器是浅色纸感内容区。全局 Theme 会因为系统深色模式把状态栏图标设成白色，
+    // 但在浅色阅读器上必须是**黑色图标**（isAppearanceLightStatusBars = true），
+    // 否则「浅色底 + 白色时间/电量」看不清（用户反馈过）。
+    // 同时给状态栏一块灰色背景，让系统栏从正文里区分出来。
+    //
+    // ⚠️ 用 LaunchedEffect + delay：等系统栏稳定后再设置，确保覆盖 Theme 的 SideEffect。
+    // 直接用 SideEffect 可能因组合时序被 Theme 覆盖。
+    val readerActivity = context as? Activity
+    val readerView = LocalView.current
+    LaunchedEffect(readerActivity) {
+        if (readerActivity != null) {
+            val window = readerActivity.window
+            val insetsController = WindowCompat.getInsetsController(window, readerView)
+            // 等一帧让 Theme 的 SideEffect 先跑完，再强制覆盖
+            kotlinx.coroutines.delay(50)
+            // 状态栏图标用深色（黑字）
+            insetsController.isAppearanceLightStatusBars = true
+            // 导航栏图标也深色（浅色阅读器）
+            insetsController.isAppearanceLightNavigationBars = true
+            // 状态栏灰色背景（区分系统栏与正文）
+            window.statusBarColor = android.graphics.Color.rgb(0xF0, 0xF0, 0xEF)
+        }
+    }
+
     // 折叠状态：默认展开到章级（条文与节折叠）
     var collapsed by remember(law.bbbs) { mutableStateOf(tree.defaultCollapsed()) }
     var flashAnchor by rememberSaveable(law.bbbs) { mutableStateOf(initialAnchor) }
@@ -187,6 +217,22 @@ private fun ReaderContent(
     val fontSize = readerState.fontSize.coerceIn(IOS.READER_FONT_MIN, IOS.READER_FONT_MAX)
     val fontMode = readerState.fontMode
     val bookmarkedKeys by vm.bookmarkedKeys.collectAsStateWithLifecycle()
+
+    // ---- 顶部按钮随滚动收起 ----
+    // 用户反馈：下滑正文时返回/展开等按钮固定悬浮，遮挡正文。
+    // iOS 阅读器行为：往下滚动正文时顶部按钮收起隐藏，往上滚/到顶时重新显示。
+    // 用 firstVisibleItemScrollOffset：只要正文滚出顶部即收起。
+    val scrolledPastTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    // 收起动画：透明 + 上移，避免突兀
+    val topBarAlpha by animateFloatAsState(
+        targetValue = if (scrolledPastTop) 0f else 1f,
+        animationSpec = tween(200),
+        label = "topBarAlpha",
+    )
 
     LaunchedEffect(law.bbbs) { vm.loadBookmarkKeys(law.bbbs) }
 
@@ -351,21 +397,23 @@ private fun ReaderContent(
                 item(key = "bottom-space") { Spacer(Modifier.height(32.dp)) }
             }
 
-            // ---- 顶部：状态栏保护 + 浮动按钮（**没有整条导航栏背景**）----
+            // ---- 顶部：浮动按钮（**没有整条导航栏背景**）----
             // 用户要求把导航栏整块删掉（「一大块黑色太丑」），只留浮动按钮。
-            // 状态栏那一条保留极淡保护，否则正文会卷到时间/电量底下。
-            StatusBarScrim(modifier = Modifier.align(Alignment.TopCenter))
-
-            // 浮动按钮：返回 / ☆ / ⋯，每个都自带胶囊衬底。
-            // QA 实测：阅读器 7 个顶部按钮里「返回」是唯一没有背景 View 的，
-            // 在米白纸底 (246,245,242) 上对比度只有 1.34:1。
-            // 现在统一由 FloatingActionBacking 提供衬底，不再依赖页面底色。
+            //
+            // 注：这里**不画 StatusBarScrim**。阅读器背景是浅色纸感底，
+            // 状态栏的时间/电量是深色文字，压在浅色底上天然可读；
+            // 加白色蒙层反而会叠出「白色蒙版」，让顶部一片白（用户反馈过）。
+            // 浮动按钮：返回 / ☆ / ⋯，随滚动收起（topBarAlpha）。
+            // 用 Modifier.graphicsLayer 实现透明 + 上移。
             FloatingNavActions(
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer(
+                        alpha = topBarAlpha,
+                        translationY = (1f - topBarAlpha) * with(LocalDensity.current) { (-24).dp.toPx() },
+                    ),
                 left = {
-                    // 阅读器纸感浅底上要用加深的强调色（6.48:1），
-                    // 默认 t.primary 只有 4.37:1。
-                    // ⚠️ 注意 IOSBackButton 内部会把同一个 color 同时用于文字和 ‹ 箭头。
+                    // 蓝色返回文字/箭头（readerPrimary），与下方工具按钮风格一致
                     IOSBackButton(onClick = onBack, color = t.readerPrimary)
                 },
                 right = {
@@ -424,8 +472,7 @@ private fun ReaderContent(
                                         else -> "☆"
                                     },
                                     fontSize = 18.sp,
-                                    // 阅读器用加深的强调色（readerPrimary，对比度 6.48:1），
-                                    // 原来的 t.primary 在纸感底上只有 4.37:1，星星几乎看不见
+                                    // 蓝色星标（readerPrimary），与其它按钮一致
                                     color = if (isFav) t.readerPrimary else t.readerSecondary,
                                     modifier = Modifier.align(Alignment.Center),
                                 )
@@ -445,30 +492,23 @@ private fun ReaderContent(
 
             // ---- 顶部：悬浮工具栏（全部展开/折叠 + 字号）----
             // 固定在屏幕上方、不随内容滚动，随时可调（用户要求）。
-            // 位置：状态栏之下、浮动按钮行（56dp）之下，避免盖住「返回 / ☆ / ⋯」。
+            // 位置：**浮动按钮行（56dp）之下**，避免盖住「返回 / ☆ / ⋯」。
             //
-            // 需要一层 scrim：否则正文会从「返回 / ☆」后面穿过，糊成一团。
-            // 用垂直渐变（实色 → 透明）而不是整块纯色，既能遮住正文又不会显得生硬。
+            // ⚠️ 不画白色渐变背景！用户反馈白色渐变把按钮蒙了一层「白色滤镜」。
+            // 工具按钮直接显示在浅色纸感底上，靠各自的有色底衬浮现。
+            // 随滚动收起（topBarAlpha），下滑正文时隐藏。
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                t.readerBackground,
-                                t.readerBackground.copy(alpha = 0.96f),
-                                t.readerBackground.copy(alpha = 0.72f),
-                                androidx.compose.ui.graphics.Color.Transparent,
-                            ),
-                        ),
-                    )
-                    .statusBarsPadding()
+                    .graphicsLayer {
+                        alpha = topBarAlpha
+                        translationY = (1f - topBarAlpha) * (-16).dp.toPx()
+                    }
+                    .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp)
                     .padding(horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // 让开浮动按钮行（与 FloatingNavActions 的 56dp 高度对齐）
-                Spacer(Modifier.height(56.dp))
                 ToolsRow(
                     onExpandAll = { collapsed = emptySet() },
                     onCollapseAll = { collapsed = tree.allCollapsed() },
@@ -917,7 +957,7 @@ private fun ArticleBlock(
         SelectionContainer {
             Column(Modifier.fillMaxWidth().animateContentSize(IOSMotion.fold())) {
                 Text(
-                    text = block.no,
+                    text = block.displayNo,
                     color = t.articleNumber,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -985,6 +1025,7 @@ private fun MoreMenu(
     val t = tokens()
     Box {
         IOSIconButton(onClick = { open = true }) {
+            // 阅读器浅色底衬上 ⋯ 用蓝色（readerPrimary），与其它按钮一致
             Text("⋯", color = t.readerPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = t.card) {

@@ -60,6 +60,7 @@ private val CATEGORY_ICONS = mapOf(
     "行政法规" to "📋",
     "监察法规" to "🔎",
     "司法解释" to "📜",
+    "部门规章" to "🏢",
     CARD_LATEST to "📖",
 )
 
@@ -198,7 +199,7 @@ const val CARD_LATEST = "最近更新"
 
 /** 规格书顺序：宪法/法律/行政法规/监察法规/司法解释 + 「最近更新」卡片 */
 private fun categoryCards(groups: List<GroupCount>): List<CategoryCardModel> {
-    val order = listOf("宪法", "法律", "行政法规", "监察法规", "司法解释")
+    val order = listOf("宪法", "法律", "行政法规", "监察法规", "司法解释", "部门规章")
     val byName = groups.associateBy { it.group }
     val cards = order.mapNotNull { name ->
         byName[name]?.let { CategoryCardModel(it.group, it.count) }
@@ -233,10 +234,18 @@ private fun CategoryCard(
                 .heightIn(min = 108.dp),
             pressedScale = 0.94f,
         ) {
+            // ⚠️ 彩色渐变背景层必须用 matchParentSize()，**不能固定 height(108.dp)**。
+            //
+            // 这个 Box 与下面的 Column 是 IOSTap(BoxScope) 里的**兄弟节点，互不影响高度**。
+            // 之前外层容器改成了 heightIn(min=108)，内容在大字号下能撑到 ~115dp，
+            // 而这一层还是硬编码 108dp —— 结果上面 7dp 的内容区域**没有渐变**，
+            // 用户看到的「框拉伸了但玻璃那一层没拉伸」正是这个。
+            //
+            // 用 matchParentSize() 而不是 fillMaxSize()：前者不参与父级尺寸计算，
+            // 只按父级最终尺寸铺满，既不会撑高也不会和 Column 争抢测量。
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .height(108.dp)
+                    .matchParentSize()
                     .background(
                         Brush.linearGradient(
                             listOf(accent.copy(alpha = if (t.isDark) 0.20f else 0.10f), Color.Transparent)

@@ -106,6 +106,26 @@ data class Block(
         else -> emptyList()
     }
 
+    /**
+     * 条文号的**显示**形态。
+     *
+     * 内置数据里 `no` 有两种写法：
+     *   - 「第一条」这种带前缀的（民法典、宪法等）
+     *   - 裸中文数字「一」「二」…（司法解释、部门规章等 935 部）
+     *
+     * 阅读器条号位置直接渲染裸「一」会显得很怪，这里统一补全成「第X条」。
+     * 已经是「第…条」或其它格式（纯数字等）则原样返回。
+     */
+    val displayNo: String
+        get() {
+            if (no.isEmpty()) return no
+            if (no.startsWith("第")) return no
+            // 裸中文数字或纯数字 → 「第X条」
+            val num = com.lawsearch.app.util.ChineseNumber.cnToInt(no)
+                ?: no.toIntOrNull()
+            return if (num != null) "第${com.lawsearch.app.util.ChineseNumber.intToCn(num)}条" else no
+        }
+
     companion object {
         const val TYPE_PART = "part"
         const val TYPE_SUBPART = "subpart"

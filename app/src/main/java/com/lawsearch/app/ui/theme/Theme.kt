@@ -91,8 +91,13 @@ fun LawSearchTheme(
             // 边到边：内容绘制到状态栏/导航栏后面，底部 TabBar 用 insets 内边距避让
             WindowCompat.setDecorFitsSystemWindows(window, false)
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !effectiveDark
-            controller.isAppearanceLightNavigationBars = !effectiveDark
+            // ⚠️ 状态栏图标颜色只跟**系统深色模式**走，不要因为壁纸/阅读器而变。
+            // 之前用 `!effectiveDark`（effectiveDark 含 wallpaperVisible），
+            // 渐变壁纸启用时 effectiveDark=true → 图标白色，但阅读器是浅色底 → 白字白底看不清。
+            // 这里只按系统 darkTheme：浅色系统 → 深色图标；深色系统 → 白色图标。
+            // 阅读器会用自己的 SideEffect 强制深色图标（浅色纸感底）。
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 window.isStatusBarContrastEnforced = false
                 window.isNavigationBarContrastEnforced = false
