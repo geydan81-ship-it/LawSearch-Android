@@ -66,6 +66,18 @@ jobs:
           chmod 600 .tools/keystore/debug.keystore
           ls -l .tools/keystore/debug.keystore
 
+      - name: Check Maven endpoints
+        run: |
+          set -uo pipefail
+          for u in \
+            "https://repo.maven.apache.org/maven2/com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.3.14/com.google.devtools.ksp.gradle.plugin-2.3.14.pom" \
+            "https://plugins.gradle.org/m2/com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.3.14/com.google.devtools.ksp.gradle.plugin-2.3.14.pom" \
+            "https://maven.aliyun.com/repository/gradle-plugin/com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin/2.3.14/com.google.devtools.ksp.gradle.plugin-2.3.14.pom" \
+            "https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/9.3.2/gradle-9.3.2.pom"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 20 "$u" || true)
+            echo "HTTP $code  $u"
+          done
+
       - name: Build release APK
         run: |
           set -euo pipefail
@@ -76,7 +88,7 @@ jobs:
             both) TASKS="assembleRcRelease assembleStableRelease" ;;
             *) echo "::error::Unknown flavor"; exit 1 ;;
           esac
-          ./gradlew $TASKS --no-daemon --stacktrace
+          ./gradlew $TASKS --no-daemon --info --stacktrace
 
       - name: Collect APKs
         run: |
